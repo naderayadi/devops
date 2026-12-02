@@ -1,38 +1,91 @@
-// Pipeline BACKEND (Spring Boot / Maven)
+// Pipeline CD BACKEND (Spring Boot)
 // Job Jenkins : "Pipeline script from SCM" -> Script Path = backend/Jenkinsfile
+// Credential Jenkins requis : ID "dockerhub" (Username with password = user Docker Hub + token)
 pipeline {
     agent any
 
+    environment {
+        IMAGE  = 'backend-app:latest'
+        DB_URL = 'jdbc:mysql://mysql:3306/test_db?createDatabaseIfNotExist=true'
+    }
+
     stages {
         stage('Checkout Git') {
-            steps {
-                // Recupere le code depuis le repo GitHub configure dans le job
-                checkout scm
-            }
+            steps { checkout scm }
         }
 
-        stage('Build Maven') {
+        stage('Build & Test Maven') {
             steps {
                 dir('backend') {
                     sh 'chmod +x mvnw'
-                    sh './mvnw -B clean compile'
+                    sh './mvnw -B clean package'
                 }
             }
         }
 
-        stage('Package') {
+        stage('Docker Build') {
             steps {
                 dir('backend') {
-                    // -DskipTests : les tests Spring ont besoin de MySQL
-                    sh './mvnw -B package -DskipTests'
+                    sh 'docker build -t $IMAGE .'
                 }
+            }
+        }
+
+        stage('Docker Push') {
+            steps {
+                withCredentials([usernamePassword(credentialsId: 'dockerhub',
+                        usernameVariable: 'DOCKER_USER', passwordVariable: 'DOCKER_PASS')]) {
+                    sh 'echo "$DOCKER_PASS" | docker login -u "$DOCKER_USER" --password-stdin'
+                    sh 'docker tag $IMAGE $DOCKER_USER/$IMAGE'
+                    sh 'docker push $DOCKER_USER/$IMAGE'
+                }
+            }
+        }
+
+        stage('Deploiement MySQL') {
+            steps {
+                sh '''
+                    docker network inspect devops-net >/dev/null 2>&1 || docker network create devops-net
+                    if [ -n "$(docker ps -aq -f name=^mysql$)" ]; then
+                        docker start mysql
+                    else
+                        docker run -d --name mysql --network devops-net --restart unless-stopped \
+                          -p 3306:3306 -v mysql-data:/var/lib/mysql \
+                          -e MYSQL_ROOT_PASSWORD=root -e MYSQL_DATABASE=test_db mysql:8.0
+                    fi
+                '''
+            }
+        }
+
+        stage('Deploiement backend-app') {
+            steps {
+                withCredentials([usernamePassword(credentialsId: 'dockerhub',
+                        usernameVariable: 'DOCKER_USER', passwordVariable: 'DOCKER_PASS')]) {
+                    // Arreter et supprimer l'ancien conteneur s'il existe
+                    sh 'docker rm -f backend-app || true'
+                    // Recuperer l'image publiee
+                    sh 'docker pull $DOCKER_USER/$IMAGE'
+                    // Lancer le nouveau conteneur (port 8089 : 8080 est pris par Jenkins)
+                    sh '''
+                        docker run -d --name backend-app --network devops-net --restart unless-stopped \
+                          -p 8089:8080 \
+                          -e SPRING_DATASOURCE_URL="$DB_URL" \
+                          $DOCKER_USER/$IMAGE
+                    '''
+                }
+            }
+        }
+
+        stage('Verification') {
+            steps {
+                sh 'sleep 30'
+                sh 'docker ps'
+                sh 'docker logs backend-app'
             }
         }
     }
 
     post {
-        success {
-            archiveArtifacts artifacts: 'backend/target/*.jar', fingerprint: true
-        }
+        always { sh 'docker logout || true' }
     }
 }

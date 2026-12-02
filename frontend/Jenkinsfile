@@ -1,37 +1,64 @@
-// Pipeline FRONTEND (Angular / npm)
+// Pipeline CD FRONTEND (Angular + Nginx)
 // Job Jenkins : "Pipeline script from SCM" -> Script Path = frontend/Jenkinsfile
-// Prerequis sur la machine Jenkins : Node.js 22+ et npm
+// Credential Jenkins requis : ID "dockerhub"
+// A lancer APRES le job backend (Nginx a besoin du conteneur backend-app)
 pipeline {
     agent any
 
+    environment {
+        IMAGE = 'frontend-app:latest'
+    }
+
     stages {
         stage('Checkout Git') {
-            steps {
-                checkout scm
-            }
+            steps { checkout scm }
         }
 
-        stage('Install dependances') {
+        stage('Docker Build') {
             steps {
                 dir('frontend') {
-                    sh 'node -v && npm -v'
-                    sh 'npm ci'
+                    // npm ci + ng build sont faits dans le Dockerfile (multi-stage)
+                    sh 'docker build -t $IMAGE .'
                 }
             }
         }
 
-        stage('Build Angular') {
+        stage('Docker Push') {
             steps {
-                dir('frontend') {
-                    sh 'npm run build'
+                withCredentials([usernamePassword(credentialsId: 'dockerhub',
+                        usernameVariable: 'DOCKER_USER', passwordVariable: 'DOCKER_PASS')]) {
+                    sh 'echo "$DOCKER_PASS" | docker login -u "$DOCKER_USER" --password-stdin'
+                    sh 'docker tag $IMAGE $DOCKER_USER/$IMAGE'
+                    sh 'docker push $DOCKER_USER/$IMAGE'
                 }
+            }
+        }
+
+        stage('Deploiement frontend-app') {
+            steps {
+                withCredentials([usernamePassword(credentialsId: 'dockerhub',
+                        usernameVariable: 'DOCKER_USER', passwordVariable: 'DOCKER_PASS')]) {
+                    sh 'docker network inspect devops-net >/dev/null 2>&1 || docker network create devops-net'
+                    sh 'docker rm -f frontend-app || true'
+                    sh 'docker pull $DOCKER_USER/$IMAGE'
+                    sh '''
+                        docker run -d --name frontend-app --network devops-net --restart unless-stopped \
+                          -p 4200:80 $DOCKER_USER/$IMAGE
+                    '''
+                }
+            }
+        }
+
+        stage('Verification') {
+            steps {
+                sh 'sleep 5'
+                sh 'docker ps'
+                sh 'docker logs frontend-app'
             }
         }
     }
 
     post {
-        success {
-            archiveArtifacts artifacts: 'frontend/dist/**', fingerprint: true
-        }
+        always { sh 'docker logout || true' }
     }
 }
