@@ -1,0 +1,37 @@
+// Pipeline FRONTEND (Angular / npm)
+// Job Jenkins : "Pipeline script from SCM" -> Script Path = frontend/Jenkinsfile
+// Prerequis sur la machine Jenkins : Node.js 22+ et npm
+pipeline {
+    agent any
+
+    stages {
+        stage('Checkout Git') {
+            steps {
+                checkout scm
+            }
+        }
+
+        stage('Install dependances') {
+            steps {
+                dir('frontend') {
+                    sh 'node -v && npm -v'
+                    sh 'npm ci'
+                }
+            }
+        }
+
+        stage('Build Angular') {
+            steps {
+                dir('frontend') {
+                    sh 'npm run build'
+                }
+            }
+        }
+    }
+
+    post {
+        success {
+            archiveArtifacts artifacts: 'frontend/dist/**', fingerprint: true
+        }
+    }
+}

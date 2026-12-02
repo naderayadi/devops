@@ -1,0 +1,38 @@
+// Pipeline BACKEND (Spring Boot / Maven)
+// Job Jenkins : "Pipeline script from SCM" -> Script Path = backend/Jenkinsfile
+pipeline {
+    agent any
+
+    stages {
+        stage('Checkout Git') {
+            steps {
+                // Recupere le code depuis le repo GitHub configure dans le job
+                checkout scm
+            }
+        }
+
+        stage('Build Maven') {
+            steps {
+                dir('backend') {
+                    sh 'chmod +x mvnw'
+                    sh './mvnw -B clean compile'
+                }
+            }
+        }
+
+        stage('Package') {
+            steps {
+                dir('backend') {
+                    // -DskipTests : les tests Spring ont besoin de MySQL
+                    sh './mvnw -B package -DskipTests'
+                }
+            }
+        }
+    }
+
+    post {
+        success {
+            archiveArtifacts artifacts: 'backend/target/*.jar', fingerprint: true
+        }
+    }
+}

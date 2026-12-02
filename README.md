@@ -157,53 +157,24 @@ L'application s'ouvre automatiquement sur **http://localhost:4200**
 
 ---
 
-## 🔧 Intégration Jenkins (CI/CD)
+## 🔧 Intégration Jenkins (CI/CD) — Front et Back séparés
 
-Ce projet est conçu pour être intégré dans un pipeline Jenkins. Un `Jenkinsfile` peut être ajouté à la racine du dépôt pour automatiser les étapes suivantes :
+Le frontend et le backend ont chacun **leur propre pipeline** (un job Jenkins chacun) :
 
-```
-Checkout SCM → Build Backend (mvn) → Tests → Build Frontend (npm) → Archive Artifacts
-```
+| Job Jenkins | Script Path | Étapes |
+|---|---|---|
+| `AppGestion-Backend` | `backend/Jenkinsfile` | Checkout → Build Maven → Package → Archive `.jar` |
+| `AppGestion-Frontend` | `frontend/Jenkinsfile` | Checkout → `npm ci` → `npm run build` → Archive `dist/` |
 
-Exemple de pipeline :
+### Créer les deux jobs
 
-```groovy
-pipeline {
-    agent any
-    stages {
-        stage('Checkout') {
-            steps { checkout scm }
-        }
-        stage('Build Backend') {
-            steps {
-                dir('backend') {
-                    sh 'mvn clean package -DskipTests'
-                }
-            }
-        }
-        stage('Test Backend') {
-            steps {
-                dir('backend') {
-                    sh 'mvn test'
-                }
-            }
-        }
-        stage('Build Frontend') {
-            steps {
-                dir('frontend') {
-                    sh 'npm install'
-                    sh 'npm run build'
-                }
-            }
-        }
-        stage('Archive') {
-            steps {
-                archiveArtifacts artifacts: 'backend/target/*.jar', fingerprint: true
-            }
-        }
-    }
-}
-```
+Pour **chaque** job : *New Item* → *Pipeline* → section **Pipeline** :
+- Definition : `Pipeline script from SCM`
+- SCM : `Git` → URL du dépôt + credentials
+- Branch : `*/main` (ou `*/master`)
+- **Script Path** : `backend/Jenkinsfile` **ou** `frontend/Jenkinsfile`
+
+> Le job frontend nécessite Node.js 22+ et npm installés sur la machine Jenkins.
 
 ---
 
