@@ -23,6 +23,23 @@ pipeline {
             }
         }
 
+        stage('SonarQube Analysis') {
+            steps {
+                // Credential Jenkins "sonar-token" (Secret text) = token SonarQube
+                withCredentials([string(credentialsId: 'sonar-token', variable: 'SONAR_TOKEN')]) {
+                    dir('backend') {
+                        sh '''
+                            ./mvnw -B org.sonarsource.scanner.maven:sonar-maven-plugin:sonar \
+                              -Dsonar.host.url=http://localhost:9000 \
+                              -Dsonar.token=$SONAR_TOKEN \
+                              -Dsonar.projectKey=backend-app \
+                              -Dsonar.projectName=backend-app
+                        '''
+                    }
+                }
+            }
+        }
+
         stage('Docker Build') {
             steps {
                 dir('backend') {

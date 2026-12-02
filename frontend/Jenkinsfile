@@ -14,6 +14,25 @@ pipeline {
             steps { checkout scm }
         }
 
+        stage('SonarQube Analysis') {
+            steps {
+                // Scanner lance dans un conteneur : rien a installer sur la VM
+                withCredentials([string(credentialsId: 'sonar-token', variable: 'SONAR_TOKEN')]) {
+                    sh '''
+                        docker run --rm --network host \
+                          -e SONAR_HOST_URL=http://localhost:9000 \
+                          -e SONAR_TOKEN \
+                          -v "$WORKSPACE/frontend:/usr/src" \
+                          sonarsource/sonar-scanner-cli \
+                          -Dsonar.projectKey=frontend-app \
+                          -Dsonar.projectName=frontend-app \
+                          -Dsonar.sources=src \
+                          -Dsonar.exclusions=**/*.spec.ts
+                    '''
+                }
+            }
+        }
+
         stage('Docker Build') {
             steps {
                 dir('frontend') {
